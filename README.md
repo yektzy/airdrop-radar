@@ -1,4 +1,4 @@
-# Airdrop Radar
+# Token Radar
 
 Cek saldo dompet EVM (Ethereum, BSC, Base) dan Solana, deteksi token scam/dust,
 dan tanya AI — gratis, read-only, tanpa koneksi dompet, tanpa API key.
