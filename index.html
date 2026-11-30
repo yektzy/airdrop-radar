@@ -4,7 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Airdrop Radar — Cek Saldo &amp; Deteksi Dust Token</title>
-<meta name="description" content="Airdrop Radar: cek saldo dompet EVM di Ethereum, BSC, dan Base, deteksi token scam/dust, dan tanya AI. Gratis, read-only, tanpa koneksi dompet.">
+<meta name="description" content="Airdrop Radar: cek saldo dompet EVM di Ethereum, BSC, dan Base serta Solana, deteksi token scam/dust, dan tanya AI. Gratis, read-only, tanpa koneksi dompet.">
+<link rel="icon" href="data:,">
 <style>
   :root{
     --bg:#0b0f17; --card:#131a26; --card2:#0f1520; --border:#223047;
@@ -87,24 +88,30 @@
 <div class="wrap">
   <header>
     <h1>📡 Airdrop <span class="radar">Radar</span></h1>
-    <p class="tagline">Cek saldo dompet EVM di Ethereum, BSC &amp; Base — plus deteksi token scam/dust. Gratis, read-only, tanpa koneksi dompet.</p>
+    <p class="tagline">Cek saldo dompet EVM (Ethereum, BSC &amp; Base) dan Solana — plus deteksi token scam/dust. Gratis, read-only, tanpa koneksi dompet.</p>
   </header>
 
   <section class="card" aria-label="Cek dompet">
-    <label for="addr">Alamat dompet (0x…)</label>
+    <label for="addr">Alamat dompet (0x… atau Solana)</label>
     <div class="row">
-      <input type="text" id="addr" placeholder="0x…" autocomplete="off" spellcheck="false" inputmode="text">
+      <input type="text" id="addr" placeholder="0x… atau alamat Solana…" autocomplete="off" spellcheck="false" inputmode="text">
       <button id="checkBtn" type="button">Cek Dompet</button>
     </div>
     <div class="chips">
-      <span>Contoh:</span>
+      <span>Contoh EVM:</span>
       <button class="ghost" type="button" data-addr="0xe8c0840acc6e4f4627a28cac8071c27262f7202a">0xe8c0…202a</button>
       <button class="ghost" type="button" data-addr="0x46d0e2aa67a60aa519c4d9d4be0d4db87beaaa40">0x46d0…aa40</button>
       <button class="ghost" type="button" data-addr="0x5f5c21fD179B75F2D7FaA9527Ac51bd79cF6C6e5">0x5f5c…C6e5</button>
       <button class="ghost" type="button" data-addr="0x156d0f105369a52434950e31282d41a074962621">0x156d…2621</button>
     </div>
+    <div class="chips">
+      <span>Contoh Solana:</span>
+      <button class="ghost" type="button" data-addr="3ktqTNhRx5LBF2MxsiGao25hiiXFf3dx9TkP2dA6FZiu">3ktq…FZiu</button>
+      <button class="ghost" type="button" data-addr="Hbf5TN6VCyeRskFazKCctVTwXAFAqFa3ENybVssWn3C7">Hbf5…n3C7</button>
+      <button class="ghost" type="button" data-addr="E9bfaCQ6J8mz5TY6nnMTDAcrP3eWui9SVc7G4AQggFPR">E9bf…gFPR</button>
+    </div>
     <p class="status" id="status" role="status"></p>
-    <p class="note">🔒 Privasi: alamat hanya dikirim ke API publik (Blockscout, RPC publik, CoinGecko). Tidak ada koneksi dompet, tidak ada seed phrase, tidak ada data yang disimpan di server — semua berjalan di browser kamu.</p>
+    <p class="note">🔒 Privasi: alamat hanya dikirim ke API publik (Blockscout, RPC publik EVM &amp; Solana, CoinGecko). Tidak ada koneksi dompet, tidak ada seed phrase, tidak ada data yang disimpan di server — semua berjalan di browser kamu.</p>
   </section>
 
   <section class="card hidden" id="resultsCard" aria-label="Hasil">
@@ -188,8 +195,18 @@ const CURATED = {
     ["0x2Ae3F1Ec7F1F5012CFEab0185B660Da5B091cA2d3","cbETH","Coinbase Wrapped Staked ETH",18]
   ]
 };
-const CG_NATIVE = "https://api.coingecko.com/api/v3/simple/price?ids=ethereum,binancecoin&vs_currencies=usd";
+const CG_NATIVE = "https://api.coingecko.com/api/v3/simple/price?ids=ethereum,binancecoin,solana&vs_currencies=usd";
 const SCAM_WORDS = ["claim","http",".net",".com",".xyz",".io","reward","airdrop","free","bonus","visit","www.","prize","gift","winner",".org",".link",".app","swap now","connect wallet"];
+
+/* ============ Solana: RPC publik gratis (tanpa key), sekuensial + fallback ============ */
+const SOL_RPCS = ["https://api.mainnet-beta.solana.com", "https://solana.publicnode.com"];
+const TOKEN_PROGRAMS = [
+  "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",   // SPL Token
+  "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"    // Token-2022
+];
+const isSolanaAddr = a => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a.trim());
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const shortMint = m => m.length > 12 ? m.slice(0,4) + "…" + m.slice(-4) : m;
 
 /* ============ Util ============ */
 const $ = s => document.querySelector(s);
@@ -308,7 +325,7 @@ async function getNativePrices(){
   if (priceCache.native._done) return priceCache.native;
   try{
     const j = await fetchJson(CG_NATIVE, null, 12000);
-    priceCache.native = {ethereum: j?.ethereum?.usd ?? null, binancecoin: j?.binancecoin?.usd ?? null, _done:true};
+    priceCache.native = {ethereum: j?.ethereum?.usd ?? null, binancecoin: j?.binancecoin?.usd ?? null, solana: j?.solana?.usd ?? null, _done:true};
   }catch(e){ priceCache.native = {_done:true}; }
   return priceCache.native;
 }
@@ -325,6 +342,74 @@ async function getTokenPrices(platform, contracts){
     }catch(e){ /* harga tidak tersedia */ }
   }
   priceCache.token[key] = out;
+  return out;
+}
+
+/* ============ Solana: saldo + SPL (sekuensial, jeda antar panggilan) ============ */
+async function solRpcCall(method, params){
+  /* Coba mainnet-beta dulu, fallback ke publicnode kalau gagal / 429.
+     RPC Solana membatasi laju (429) kalau dipanggil beruntun — makanya semua
+     panggilan Solana di sini dibuat sekuensial dengan jeda, bukan paralel. */
+  let lastErr = null;
+  for (const rpc of SOL_RPCS){
+    try{
+      const j = await fetchJson(rpc, {
+        method: "POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({jsonrpc:"2.0", id:1, method, params})
+      }, 15000);
+      if (j.error) throw new Error(j.error.message || "RPC error");
+      return j.result;
+    }catch(e){ lastErr = e; await sleep(400); }
+  }
+  throw lastErr || new Error("RPC Solana gagal");
+}
+async function getSolTokenAccounts(addr){
+  /* getTokenAccountsByOwner untuk kedua program token, satu per satu.
+     Bentuk params: [alamat, {programId}, {encoding:"jsonParsed"}] —
+     objek encoding harus berdiri sendiri di array params. */
+  const out = [];
+  let failed = false;
+  for (const programId of TOKEN_PROGRAMS){
+    try{
+      const res = await solRpcCall("getTokenAccountsByOwner",
+        [addr, {programId}, {encoding:"jsonParsed"}]);
+      for (const acc of (res && res.value) || []){
+        const info = acc && acc.account && acc.account.data && acc.account.data.parsed && acc.account.data.parsed.info;
+        if (!info || !info.mint) continue;
+        const ta = info.tokenAmount || {};
+        if (ta.uiAmount == null || ta.uiAmount === 0) continue;
+        out.push({mint: info.mint, raw: String(ta.amount ?? "0"),
+          decimals: ta.decimals ?? 0, uiAmount: ta.uiAmount});
+      }
+    }catch(e){ failed = true; /* program ini dilewati, sisanya tetap ditampilkan */ }
+    await sleep(400);
+  }
+  return {tokens: out, failed};
+}
+/* Metadata SPL per mint dari CoinGecko (nama + simbol; harga di sini hanya cadangan).
+   Mint yang tidak ada di CoinGecko dikembalikan null — tampil sebagai mint singkat, tanpa USD. */
+const solMetaCache = {};
+async function getSolTokenMeta(mint){
+  if (solMetaCache[mint] !== undefined) return solMetaCache[mint];
+  let meta = null;
+  try{
+    const j = await fetchJson("https://api.coingecko.com/api/v3/coins/solana/contract/" + mint, null, 12000);
+    meta = {name: j?.name || "", symbol: (j?.symbol || "").toUpperCase(),
+      price: j?.market_data?.current_price?.usd ?? null};
+  }catch(e){ meta = null; }
+  solMetaCache[mint] = meta;
+  return meta;
+}
+async function getSolTokenPrices(mints){
+  const out = {};
+  if (!mints.length) return out;
+  try{
+    const url = "https://api.coingecko.com/api/v3/simple/token_price/solana?contract_addresses="
+      + mints.map(encodeURIComponent).join(",") + "&vs_currencies=usd";
+    const j = await fetchJson(url, null, 12000);
+    for (const [k,v] of Object.entries(j || {})) out[k] = v.usd ?? null;
+  }catch(e){ /* harga tidak tersedia */ }
   return out;
 }
 
@@ -348,8 +433,13 @@ function tokenRow(t, price){
 
 async function checkWallet(){
   const addr = $("#addr").value.trim();
+  if (isSolanaAddr(addr)){
+    lastAddr = addr;
+    await checkSolana(addr);
+    return;
+  }
   if (!isAddr(addr)){
-    $("#status").innerHTML = "<span class='err'>Alamat tidak valid. Harus 0x diikuti 40 karakter heksadesimal.</span>";
+    $("#status").innerHTML = "<span class='err'>Alamat tidak valid. Harus 0x diikuti 40 karakter heksadesimal (EVM), atau alamat Solana (32–44 karakter base58).</span>";
     return;
   }
   lastAddr = addr;
@@ -440,12 +530,106 @@ async function checkWallet(){
   }
 }
 
+async function checkSolana(addr){
+  const btn = $("#checkBtn");
+  btn.disabled = true; btn.textContent = "Mengecek…";
+  $("#status").textContent = "Mengambil saldo Solana…";
+  $("#resultsCard").classList.add("hidden");
+  try{
+    const nativePrices = await getNativePrices();
+    let lamports;
+    try{
+      const bal = await solRpcCall("getBalance", [addr]);
+      lamports = (bal && bal.value != null) ? bal.value : 0;
+    }catch(e){
+      $("#status").innerHTML = "<span class='err'>RPC Solana sedang sibuk, coba lagi sebentar.</span>";
+      return;
+    }
+    await sleep(400);
+    const solAmt = lamports / 1e9;
+    const solPrice = nativePrices.solana ?? null;
+    const solUsd = solPrice != null ? solAmt * solPrice : null;
+    $("#status").textContent = "Mengambil token SPL…";
+    const tokRes = await getSolTokenAccounts(addr);
+    /* Metadata per mint, satu per satu (CoinGecko juga membatasi laju). */
+    const tokens = [];
+    for (const t of tokRes.tokens){
+      const meta = await getSolTokenMeta(t.mint);
+      tokens.push({
+        name: meta && meta.name ? meta.name : shortMint(t.mint),
+        symbol: meta && meta.symbol ? meta.symbol : shortMint(t.mint),
+        contract: t.mint, raw: t.raw, decimals: t.decimals, type: "SPL",
+        metaPrice: meta ? meta.price : null
+      });
+      await sleep(300);
+    }
+    const prices = await getSolTokenPrices(tokens.map(t => t.contract));
+    let grandTotal = solUsd || 0, totalTokens = 0, totalScam = 0, rows = "";
+    for (const t of tokens){
+      const price = prices[t.contract] ?? t.metaPrice ?? null;
+      const r = tokenRow(t, price);
+      rows += r.html; grandTotal += r.usd; totalTokens++;
+      if (r.scam) totalScam++;
+    }
+    const summaryLine = "Solana: " + fmtNum(String(solAmt)) + " SOL" +
+      (solUsd != null ? " (~" + fmtUsd(solUsd) + ")" : "") +
+      (tokens.length ? "; token SPL: " + tokens.map(t => fmtNum(fmtAmt(t.raw,t.decimals)) + " " + t.symbol).join(", ") : "; tidak ada token SPL");
+    const chainsEl = $("#chains"); chainsEl.innerHTML = "";
+    const div = document.createElement("div");
+    div.innerHTML =
+      "<h3><span class=\"chain-head\"><span>Solana</span>" +
+      "<span class=\"chain-total\">" + esc(fmtUsd(grandTotal)) + "</span></span></h3>" +
+      "<table><thead><tr><th>Token</th><th class=\"num\">Saldo</th><th class=\"num\">Harga</th><th class=\"num\">Nilai</th></tr></thead><tbody>" +
+      "<tr><td><span class=\"sym\">SOL</span><div class=\"tok-name\">Native (Solana)</div></td>" +
+      "<td class=\"num\">" + esc(fmtNum(String(solAmt))) + "</td>" +
+      "<td class=\"num\">" + esc(solPrice != null ? "$" + solPrice : "—") + "</td>" +
+      "<td class=\"num\">" + esc(fmtUsd(solUsd)) + "</td></tr>" +
+      rows + "</tbody></table>" +
+      (tokens.length === 0 && solAmt === 0
+        ? "<p class=\"empty\">Dompet kosong di Solana.</p>" : "") +
+      (tokRes.failed ? "<p class=\"warn\">Sebagian daftar token SPL gagal dimuat — coba lagi nanti.</p>" : "");
+    chainsEl.appendChild(div);
+    const scamSection = $("#scamSection");
+    if (totalScam > 0){
+      const names = [];
+      document.querySelectorAll("#chains tr").forEach(tr => {
+        if (tr.querySelector(".badge.scam")){
+          const sym = tr.querySelector(".sym")?.textContent || "";
+          const nm = tr.querySelector(".tok-name")?.textContent || "";
+          names.push(nm + " (" + sym + ")");
+        }
+      });
+      scamSection.innerHTML =
+        "<div class=\"scam-box\"><h4>⚠️ Token mencurigakan / dust terdeteksi (" + totalScam + ")</h4>" +
+        names.map(n => "<p>• <span class=\"tok\">" + esc(n) + "</span></p>").join("") +
+        "<p><b>Jangan diklik, jangan kunjungi situsnya, jangan coba klaim.</b> Token seperti ini dikirim gratis ke banyak dompet untuk memancing korban membuka situs phishing. Abaikan saja — token ini tidak bisa diuangkan dan tidak membahayakan dompet selama kamu tidak berinteraksi dengannya.</p></div>";
+    } else {
+      scamSection.innerHTML = "<p class=\"note\" style=\"margin-top:10px\">✅ Tidak ada token mencurigakan yang terdeteksi di dompet ini.</p>";
+    }
+    $("#grandTotal").textContent = fmtUsd(grandTotal);
+    $("#tokenCount").textContent = String(totalTokens);
+    $("#scamCount").textContent = String(totalScam);
+    $("#resultAddr").textContent = addr;
+    $("#resultsCard").classList.remove("hidden");
+    $("#status").textContent = "Selesai. Total estimasi " + fmtUsd(grandTotal) + ".";
+    lastSummary = "Alamat dompet: " + addr + "\n" + summaryLine +
+      "\nTotal estimasi: " + fmtUsd(grandTotal) +
+      ". Token scam/dust terdeteksi: " + totalScam + ".";
+  }catch(e){
+    $("#status").innerHTML = "<span class='err'>Gagal memuat data: " + esc(e.message || e) + ". Coba lagi.</span>";
+  }finally{
+    btn.disabled = false; btn.textContent = "Cek Dompet";
+  }
+}
+
 /* ============ AI chat ============ */
 function ruleBasedAnswer(question){
   const s = lastSummary || "Belum ada dompet yang dicek. Minta pengguna memasukkan alamat dompet dulu.";
   const q = (question || "").toLowerCase();
   let out = "Ringkasan bawaan dari data dompet:\n\n" + s + "\n\n";
-  if (q.includes("scam") || q.includes("aman") || q.includes("dust") || q.includes("bahaya")){
+  if (q.includes("solana") || q.includes(" spl") || q.includes(" sol ")){
+    out += "Dompet ini adalah dompet Solana. Saldo SOL dan token SPL-nya ada di tabel di atas. Kalau saldonya 0 SOL dan tidak ada token, dompet ini kosong — itu normal untuk dompet yang belum pernah dipakai. Token SPL yang namanya mengandung kata 'claim' atau alamat situs adalah token dust/scam: jangan diklik dan jangan kunjungi situsnya.";
+  } else if (q.includes("scam") || q.includes("aman") || q.includes("dust") || q.includes("bahaya")){
     out += "Soal keamanan: token yang namanya mengandung kata 'claim', alamat situs (.net/.com/.xyz), atau janji hadiah hampir selalu token dust/scam. Jangan diklik dan jangan kunjungi situsnya. Dompet hanya berbahaya kalau kamu menandatangani transaksi atau memasukkan seed phrase di situs palsu — sekadar menerima token tidak membahayakan dompetmu.";
   } else if (q.includes("mdom") || q.includes("moviedom")){
     out += "MDOM (MovieDOM) adalah token airdrop. Dari data publik, token ini tidak punya pasangan likuiditas yang mudah di-swap di DEX dan belum ada bursa terverifikasi yang menerima depositnya — jadi untuk sekarang nilainya praktis tidak bisa diuangkan. Cek berkala di CoinGecko apakah sudah ada harga pasar.";
@@ -454,7 +638,7 @@ function ruleBasedAnswer(question){
   } else if (q.includes("berapa") || q.includes("total") || q.includes("saldo") || q.includes("nilai")){
     out += "Lihat tabel di atas untuk rincian per chain. Nilai USD memakai harga CoinGecko saat pengecekan; token kecil tanpa harga pasar ditampilkan tanpa nilai USD.";
   } else {
-    out += "Itulah isi dompet ini menurut data publik (Ethereum, BSC, Base). Kalau kamu tanya soal token tertentu, sebutkan namanya — misalnya 'apa itu MDOM?' atau 'apakah dompet ini aman?'.";
+    out += "Itulah isi dompet ini menurut data publik (Ethereum, BSC, Base, atau Solana). Kalau kamu tanya soal token tertentu, sebutkan namanya — misalnya 'apa itu MDOM?' atau 'apakah dompet ini aman?'.";
   }
   return out;
 }
@@ -474,7 +658,7 @@ async function askAi(){
   log.scrollTop = log.scrollHeight;
   const btn = $("#chatBtn"); btn.disabled = true;
   const ctx = lastSummary
-    ? "Kamu adalah asisten kripto yang menjelaskan isi dompet secara sederhana dalam bahasa Indonesia. Berikut ringkasan publik dompet yang dicek pengguna (alamat + saldo di Ethereum, BSC, Base; ini data publik dari blockchain, bukan data privat):\n" + lastSummary + "\n\nPertanyaan pengguna: " + q + "\nJawab singkat, jelas, dalam bahasa Indonesia. Kalau ada token scam/dust, ingatkan jangan diklik. Jangan pernah meminta seed phrase atau private key."
+    ? "Kamu adalah asisten kripto yang menjelaskan isi dompet secara sederhana dalam bahasa Indonesia. Berikut ringkasan publik dompet yang dicek pengguna (alamat + saldo di Ethereum, BSC, Base, atau Solana; ini data publik dari blockchain, bukan data privat):\n" + lastSummary + "\n\nPertanyaan pengguna: " + q + "\nJawab singkat, jelas, dalam bahasa Indonesia. Kalau ada token scam/dust, ingatkan jangan diklik. Jangan pernah meminta seed phrase atau private key."
     : "Kamu adalah asisten kripto berbahasa Indonesia. Pengguna belum mengecek dompet apa pun. Pertanyaan: " + q + " Jawab singkat dalam bahasa Indonesia, dan sarankan mengecek dompet dulu di atas.";
   try{
     const r = await fetch("https://text.pollinations.ai/" + encodeURIComponent(ctx), {signal: AbortSignal.timeout(30000)});
