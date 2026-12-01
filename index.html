@@ -199,7 +199,7 @@ const CG_NATIVE = "https://api.coingecko.com/api/v3/simple/price?ids=ethereum,bi
 const SCAM_WORDS = ["claim","http",".net",".com",".xyz",".io","reward","airdrop","free","bonus","visit","www.","prize","gift","winner",".org",".link",".app","swap now","connect wallet"];
 
 /* ============ Solana: RPC publik gratis (tanpa key), sekuensial + fallback ============ */
-const SOL_RPCS = ["https://api.mainnet-beta.solana.com", "https://solana.publicnode.com"];
+const SOL_RPCS = ["https://api.mainnet-beta.solana.com", "https://solana.publicnode.com", "https://ssc-dao.genesysgo.net"];
 const TOKEN_PROGRAMS = [
   "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",   // SPL Token
   "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"    // Token-2022
@@ -347,20 +347,27 @@ async function getTokenPrices(platform, contracts){
 
 /* ============ Solana: saldo + SPL (sekuensial, jeda antar panggilan) ============ */
 async function solRpcCall(method, params){
-  /* Coba mainnet-beta dulu, fallback ke publicnode kalau gagal / 429.
-     RPC Solana membatasi laju (429) kalau dipanggil beruntun — makanya semua
-     panggilan Solana di sini dibuat sekuensial dengan jeda, bukan paralel. */
+  /* Coba tiap RPC sampai 3x dengan backoff (700ms, 1.500ms) sebelum pindah ke
+     RPC berikut — RPC Solana membatasi laju (429) kalau dipanggil beruntun,
+     dan satu kali gagal bukan berarti datanya tidak ada. Sebelumnya tiap RPC
+     hanya dicoba sekali, jadi satu 429 saja sudah memunculkan peringatan SPL. */
   let lastErr = null;
   for (const rpc of SOL_RPCS){
-    try{
-      const j = await fetchJson(rpc, {
-        method: "POST",
-        headers: {"Content-Type":"application/json"},
-        body: JSON.stringify({jsonrpc:"2.0", id:1, method, params})
-      }, 15000);
-      if (j.error) throw new Error(j.error.message || "RPC error");
-      return j.result;
-    }catch(e){ lastErr = e; await sleep(400); }
+    for (let attempt = 1; attempt <= 3; attempt++){
+      try{
+        const j = await fetchJson(rpc, {
+          method: "POST",
+          headers: {"Content-Type":"application/json"},
+          body: JSON.stringify({jsonrpc:"2.0", id:1, method, params})
+        }, 15000);
+        if (j.error) throw new Error(j.error.message || "RPC error");
+        return j.result;
+      }catch(e){
+        lastErr = e;
+        if (attempt < 3) await sleep(attempt === 1 ? 700 : 1500);
+      }
+    }
+    await sleep(400);
   }
   throw lastErr || new Error("RPC Solana gagal");
 }
@@ -382,7 +389,23 @@ async function getSolTokenAccounts(addr){
         out.push({mint: info.mint, raw: String(ta.amount ?? "0"),
           decimals: ta.decimals ?? 0, uiAmount: ta.uiAmount});
       }
-    }catch(e){ failed = true; /* program ini dilewati, sisanya tetap ditampilkan */ }
+    }catch(e){
+      /* Sekali gagal belum tentu datanya tidak ada (429 sesaat) — coba ulang
+         sekali setelah jeda sebelum program ini dinyatakan gagal. */
+      await sleep(1200);
+      try{
+        const res2 = await solRpcCall("getTokenAccountsByOwner",
+          [addr, {programId}, {encoding:"jsonParsed"}]);
+        for (const acc of (res2 && res2.value) || []){
+          const info = acc && acc.account && acc.account.data && acc.account.data.parsed && acc.account.data.parsed.info;
+          if (!info || !info.mint) continue;
+          const ta = info.tokenAmount || {};
+          if (ta.uiAmount == null || ta.uiAmount === 0) continue;
+          out.push({mint: info.mint, raw: String(ta.amount ?? "0"),
+            decimals: ta.decimals ?? 0, uiAmount: ta.uiAmount});
+        }
+      }catch(e2){ failed = true; /* program ini dilewati, sisanya tetap ditampilkan */ }
+    }
     await sleep(400);
   }
   return {tokens: out, failed};
