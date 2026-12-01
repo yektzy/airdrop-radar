@@ -199,7 +199,16 @@ const CG_NATIVE = "https://api.coingecko.com/api/v3/simple/price?ids=ethereum,bi
 const SCAM_WORDS = ["claim","http",".net",".com",".xyz",".io","reward","airdrop","free","bonus","visit","www.","prize","gift","winner",".org",".link",".app","swap now","connect wallet"];
 
 /* ============ Solana: RPC publik gratis (tanpa key), sekuensial + fallback ============ */
-const SOL_RPCS = ["https://api.mainnet-beta.solana.com", "https://solana.publicnode.com", "https://ssc-dao.genesysgo.net"];
+/* v2 (1 Des 2026): ssc-dao.genesysgo.net DIHAPUS — mati total (timeout 15 dtk,
+   terverifikasi 1 Des). Endpoint dipisah: getBalance boleh pakai mainnet-beta +
+   publicnode, tapi getTokenAccountsByOwner HANYA mainnet-beta — publicnode
+   MEMBLOKIR method itu (HTTP 403 "Request blocked"), dan tidak ada RPC gratis
+   lain yang terjangkau (diuji 1 Des: SolanaFM 502, Solscan diblokir Cloudflare,
+   dRPC/ExtrNode/Step tidak terjangkau). Jadi kalau mainnet-beta membatasi laju
+   dari jaringan pengunjung, peringatan SPL masih bisa muncul — tapi sekarang
+   gagal-cepat (timeout token 8 dtk), bukan menggantung >90 dtk. */
+const SOL_RPCS = ["https://api.mainnet-beta.solana.com", "https://solana.publicnode.com"];
+const SOL_TOKEN_RPCS = ["https://api.mainnet-beta.solana.com"];
 const TOKEN_PROGRAMS = [
   "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",   // SPL Token
   "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"    // Token-2022
@@ -346,20 +355,24 @@ async function getTokenPrices(platform, contracts){
 }
 
 /* ============ Solana: saldo + SPL (sekuensial, jeda antar panggilan) ============ */
-async function solRpcCall(method, params){
+async function solRpcCall(method, params, rpcs, timeoutMs){
   /* Coba tiap RPC sampai 3x dengan backoff (700ms, 1.500ms) sebelum pindah ke
      RPC berikut — RPC Solana membatasi laju (429) kalau dipanggil beruntun,
      dan satu kali gagal bukan berarti datanya tidak ada. Sebelumnya tiap RPC
-     hanya dicoba sekali, jadi satu 429 saja sudah memunculkan peringatan SPL. */
+     hanya dicoba sekali, jadi satu 429 saja sudah memunculkan peringatan SPL.
+     rpcs/timeoutMs opsional: default semua RPC + 15 dtk (untuk getBalance);
+     panggilan token memakai SOL_TOKEN_RPCS + 8 dtk supaya gagal-cepat. */
+  const list = rpcs || SOL_RPCS;
+  const timeout = timeoutMs || 15000;
   let lastErr = null;
-  for (const rpc of SOL_RPCS){
+  for (const rpc of list){
     for (let attempt = 1; attempt <= 3; attempt++){
       try{
         const j = await fetchJson(rpc, {
           method: "POST",
           headers: {"Content-Type":"application/json"},
           body: JSON.stringify({jsonrpc:"2.0", id:1, method, params})
-        }, 15000);
+        }, timeout);
         if (j.error) throw new Error(j.error.message || "RPC error");
         return j.result;
       }catch(e){
@@ -380,7 +393,7 @@ async function getSolTokenAccounts(addr){
   for (const programId of TOKEN_PROGRAMS){
     try{
       const res = await solRpcCall("getTokenAccountsByOwner",
-        [addr, {programId}, {encoding:"jsonParsed"}]);
+        [addr, {programId}, {encoding:"jsonParsed"}], SOL_TOKEN_RPCS, 8000);
       for (const acc of (res && res.value) || []){
         const info = acc && acc.account && acc.account.data && acc.account.data.parsed && acc.account.data.parsed.info;
         if (!info || !info.mint) continue;
@@ -395,7 +408,7 @@ async function getSolTokenAccounts(addr){
       await sleep(1200);
       try{
         const res2 = await solRpcCall("getTokenAccountsByOwner",
-          [addr, {programId}, {encoding:"jsonParsed"}]);
+          [addr, {programId}, {encoding:"jsonParsed"}], SOL_TOKEN_RPCS, 8000);
         for (const acc of (res2 && res2.value) || []){
           const info = acc && acc.account && acc.account.data && acc.account.data.parsed && acc.account.data.parsed.info;
           if (!info || !info.mint) continue;
