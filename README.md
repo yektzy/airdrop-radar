@@ -38,7 +38,7 @@ Tidak ada build step, tidak ada server.
 | Token + saldo native Base | Blockscout `base.blockscout.com/api`, fallback RPC publik `mainnet.base.org` (token kurasi: WETH, USDC, DAI, cbETH) |
 | Harga | CoinGecko public API tanpa key (`simple/price` + `simple/token_price`) |
 | Harga SOL | CoinGecko `simple/price?ids=…solana` (bagian dari panggilan harga native yang sama) |
-| Saldo SOL | RPC Solana `getBalance` — `api.mainnet-beta.solana.com`, fallback `solana.publicnode.com` |
+| Saldo SOL | RPC Solana `getBalance` — `api.mainnet-beta.solana.com`, fallback `solana.publicnode.com` dan `ssc-dao.genesysgo.net`, masing-masing dicoba ulang 3x (backoff) |
 | Token SPL | RPC Solana `getTokenAccountsByOwner` (program SPL Token + Token-2022, `encoding: jsonParsed`), lalu metadata per mint dari CoinGecko `coins/solana/contract/<mint>` (nama + simbol) dan harga batch `simple/token_price/solana` |
 | AI chat | Pollinations `text.pollinations.ai` (tanpa key, batas ~1 balasan/45 detik per IP) |
 
@@ -46,9 +46,13 @@ Tidak ada build step, tidak ada server.
 mainnet-beta mengembalikan HTTP 429 kalau dipanggil beruntun. Karena itu semua
 panggilan Solana dibuat **sekuensial dengan jeda** (bukan paralel): `getBalance`,
 lalu `getTokenAccountsByOwner` per program, lalu metadata per mint, lalu satu
-panggilan harga batch. Setiap panggilan RPC yang gagal/429 otomatis dicoba ke
-`solana.publicnode.com`. Kalau kedua RPC gagal, aplikasi menampilkan pesan jujur
-"RPC Solana sedang sibuk, coba lagi sebentar" — bukan saldo 0 palsu. Token SPL
+panggilan harga batch. Setiap panggilan RPC yang gagal/429 dicoba ulang sampai
+3x dengan backoff (700ms, 1.500ms) sebelum pindah ke RPC berikut, dan daftar
+RPC-nya ada tiga: `api.mainnet-beta.solana.com`, `solana.publicnode.com`,
+`ssc-dao.genesysgo.net`. Kalau satu program token gagal, dicoba ulang sekali
+setelah jeda sebelum dinyatakan gagal. Kalau semua RPC gagal, aplikasi
+menampilkan pesan jujur "RPC Solana sedang sibuk, coba lagi sebentar" — bukan
+saldo 0 palsu. Token SPL
 yang mint-nya tidak ada di CoinGecko ditampilkan sebagai mint singkat (4 karakter
 awal + … + 4 akhir) tanpa nilai USD. Jupiter tidak dipakai (tidak terjangkau dari
 lingkungan pengujian ini).
