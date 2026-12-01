@@ -38,7 +38,7 @@ Tidak ada build step, tidak ada server.
 | Token + saldo native Base | Blockscout `base.blockscout.com/api`, fallback RPC publik `mainnet.base.org` (token kurasi: WETH, USDC, DAI, cbETH) |
 | Harga | CoinGecko public API tanpa key (`simple/price` + `simple/token_price`) |
 | Harga SOL | CoinGecko `simple/price?ids=…solana` (bagian dari panggilan harga native yang sama) |
-| Saldo SOL | RPC Solana `getBalance` — `api.mainnet-beta.solana.com`, fallback `solana.publicnode.com` dan `ssc-dao.genesysgo.net`, masing-masing dicoba ulang 3x (backoff) |
+| Saldo SOL | RPC Solana `getBalance` — `api.mainnet-beta.solana.com`, fallback `solana.publicnode.com`, masing-masing dicoba ulang 3x (backoff) |
 | Token SPL | RPC Solana `getTokenAccountsByOwner` (program SPL Token + Token-2022, `encoding: jsonParsed`), lalu metadata per mint dari CoinGecko `coins/solana/contract/<mint>` (nama + simbol) dan harga batch `simple/token_price/solana` |
 | AI chat | Pollinations `text.pollinations.ai` (tanpa key, batas ~1 balasan/45 detik per IP) |
 
@@ -47,9 +47,16 @@ mainnet-beta mengembalikan HTTP 429 kalau dipanggil beruntun. Karena itu semua
 panggilan Solana dibuat **sekuensial dengan jeda** (bukan paralel): `getBalance`,
 lalu `getTokenAccountsByOwner` per program, lalu metadata per mint, lalu satu
 panggilan harga batch. Setiap panggilan RPC yang gagal/429 dicoba ulang sampai
-3x dengan backoff (700ms, 1.500ms) sebelum pindah ke RPC berikut, dan daftar
-RPC-nya ada tiga: `api.mainnet-beta.solana.com`, `solana.publicnode.com`,
-`ssc-dao.genesysgo.net`. Kalau satu program token gagal, dicoba ulang sekali
+3x dengan backoff (700ms, 1.500ms) sebelum pindah ke RPC berikut, dan daftar RPC
+untuk `getBalance` ada dua: `api.mainnet-beta.solana.com`,
+`solana.publicnode.com`. **v2 (1 Des 2026):** `ssc-dao.genesysgo.net` dihapus
+(mati total — timeout 15 dtk); `getTokenAccountsByOwner` hanya memakai
+`api.mainnet-beta.solana.com` (publicnode memblokir method itu, HTTP 403) dengan
+timeout 8 dtk supaya gagal-cepat — v1 menggantung >90 dtk karena RPC mati
+dicoba 15 dtk × 3 × 2 putaran × 2 program. Tidak ada fallback data SPL gratis
+yang berfungsi (diuji 1 Des: SolanaFM 502, Solscan diblokir Cloudflare,
+dRPC/ExtrNode/Step tidak terjangkau), jadi kalau mainnet-beta membatasi laju
+dari jaringan pengunjung, peringatan SPL masih bisa muncul. Kalau satu program token gagal, dicoba ulang sekali
 setelah jeda sebelum dinyatakan gagal. Kalau semua RPC gagal, aplikasi
 menampilkan pesan jujur "RPC Solana sedang sibuk, coba lagi sebentar" — bukan
 saldo 0 palsu. Token SPL
